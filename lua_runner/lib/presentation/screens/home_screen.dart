@@ -203,7 +203,7 @@ class HomeScreen extends ConsumerWidget {
                           onPressed: env.injection.isRunning
                               ? null
                               : () async {
-                                  if (!canInject || selectedScript == null) {
+                                  if (selectedScript == null || !canInject) {
                                     await ref.read(environmentProvider.notifier).refreshAll();
                                     if (context.mounted && blockerReason != null) {
                                       _showMessage(context, blockerReason);
