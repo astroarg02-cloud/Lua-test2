@@ -142,11 +142,11 @@ class LuaInjectionService : Service() {
                         return@thread
                     }
 
-                    val luaBinary = resolveLuaInterpreter()
+                    val luaBinary = resolveLuaInterpreter(privilegeCheck.active)
                     if (luaBinary == null) {
                         NativeEventBus.emitConsole(
                             "stderr",
-                            "No se encontró el intérprete 'lua' en nativeLibraryDir ni en files/bin/lua"
+                            "No se encontró el intérprete 'lua' ejecutable en el dispositivo."
                         )
                         stopInjection("Intérprete Lua no disponible")
                         return@thread
@@ -172,7 +172,7 @@ class LuaInjectionService : Service() {
                     NativeEventBus.emitConsole("stderr", "El proceso finalizó con código $exitCode")
 
                     if (attempt >= effectiveMaxRetries) {
-                        stopInjection("Límite de reintentos alcanzado (código salida $exitCode)")
+                        stopInjection("Proceso finalizado (código salida $exitCode)")
                         break
                     }
 
@@ -224,16 +224,32 @@ class LuaInjectionService : Service() {
         return workFile.absolutePath
     }
 
-    private fun resolveLuaInterpreter(): String? {
+    private fun resolveLuaInterpreter(privilege: ActivePrivilege): String? {
         val jniLua = File(applicationInfo.nativeLibraryDir, "liblua.so")
-        if (jniLua.exists() && jniLua.canExecute()) {
-            return jniLua.absolutePath
+        if (jniLua.exists()) {
+            if (privilege == ActivePrivilege.SHIZUKU) {
+                // Comprueba si Shizuku (shell) puede ejecutar directamente desde nativeLibraryDir;
+                // si SELinux lo impide, copia el binario a /data/local/tmp/lua_runner_bin.
+                val test = privilegeManager.shizukuProvider.execute("'${jniLua.absolutePath}' -v")
+                if (test.stdout.contains("Lua")) {
+                    return jniLua.absolutePath
+                }
+                val tmpBin = "/data/local/tmp/lua_runner_bin"
+                if (privilegeManager.shizukuProvider.stageExecutable(jniLua.absolutePath, tmpBin)) {
+                    return tmpBin
+                }
+            }
+            if (jniLua.canExecute()) {
+                return jniLua.absolutePath
+            }
         }
+
         val localLua = File(filesDir, "bin/lua")
         if (localLua.exists()) {
             localLua.setExecutable(true, true)
             if (localLua.canExecute()) return localLua.absolutePath
         }
+
         val checkSystem = privilegeManager.activeProviderOrNull()?.execute("which lua")
         val sysPath = checkSystem?.stdout?.trim()?.lineSequence()?.firstOrNull()
         if (!sysPath.isNullOrBlank()) return sysPath
@@ -271,14 +287,11 @@ class LuaInjectionService : Service() {
             return exitCode
         }
 
-        val res = privilegeManager.shizukuProvider.execute(command)
-        if (res.stdout.isNotEmpty()) {
-            res.stdout.lineSequence().forEach { NativeEventBus.emitConsole("stdout", it) }
-        }
-        if (res.stderr.isNotEmpty()) {
-            res.stderr.lineSequence().forEach { NativeEventBus.emitConsole("stderr", it) }
-        }
-        return res.exitCode
+        return privilegeManager.shizukuProvider.runStreamingBlocking(
+            command = command,
+            onStdout = { line -> NativeEventBus.emitConsole("stdout", line) },
+            onStderr = { line -> NativeEventBus.emitConsole("stderr", line) }
+        )
     }
 
     private fun stopInjection(reason: String) {
@@ -303,6 +316,7 @@ class LuaInjectionService : Service() {
     }
 
     private fun killChildProcess() {
+        privilegeManager.shizukuProvider.stopStreamingCommand()
         val proc = activeProcess ?: return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

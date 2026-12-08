@@ -6,6 +6,7 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
 import com.luarunner.app.BuildConfig
+import com.luarunner.app.ILuaOutputCallback
 import com.luarunner.app.ILuaUserService
 import com.luarunner.app.logging.NativeEventBus
 import com.luarunner.app.service.LuaUserService
@@ -13,14 +14,6 @@ import rikka.shizuku.Shizuku
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/**
- * Proveedor basado en Shizuku (dev.rikka.shizuku).
- *
- * 1. Escucha BinderReceivedListener y BinderDeadListener para manejar muerte y reconexión.
- * 2. Usa UserService vía AIDL para operaciones repetidas sin crear procesos en cada consulta.
- * 3. En Shizuku API 13+, `Shizuku.newProcess` es privado en la librería Java; se deja el TODO
- *    documentado por si se compila contra una variante que lo exponga.
- */
 class ShizukuPrivilegeProvider(
     private val context: Context
 ) : PrivilegeProvider {
@@ -38,6 +31,8 @@ class ShizukuPrivilegeProvider(
     private var isBound = false
     @Volatile
     private var binderAlive = false
+    @Volatile
+    private var bindLatch: CountDownLatch? = null
 
     private var onStateChanged: (() -> Unit)? = null
     private var onPermissionCallback: ((Boolean) -> Unit)? = null
@@ -54,6 +49,7 @@ class ShizukuPrivilegeProvider(
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             userService = ILuaUserService.Stub.asInterface(service)
             isBound = true
+            bindLatch?.countDown()
             NativeEventBus.emitLog("info", "Shizuku", "UserService conectado correctamente")
             onStateChanged?.invoke()
         }
@@ -61,7 +57,7 @@ class ShizukuPrivilegeProvider(
         override fun onServiceDisconnected(name: ComponentName?) {
             userService = null
             isBound = false
-            NativeEventBus.emitLog("warn", "Shizuku", "UserService desconectado; intentando reconexión si el binder sigue vivo")
+            NativeEventBus.emitLog("warn", "Shizuku", "UserService desconectado")
             onStateChanged?.invoke()
         }
     }
@@ -176,14 +172,13 @@ class ShizukuPrivilegeProvider(
                 val out = service.executeCommandWithOutput(command) ?: ""
                 CommandResult(0, out, "")
             } catch (e: Exception) {
-                NativeEventBus.emitLog("warn", "Shizuku", "Fallo en UserService, reintentando enlace: ${e.message}")
+                NativeEventBus.emitLog("warn", "Shizuku", "Fallo en UserService: ${e.message}")
                 userService = null
                 isBound = false
                 CommandResult(-1, "", "UserService interrumpido: ${e.message}")
             }
         }
 
-        // TODO: Verificar visibilidad de `Shizuku.newProcess(String[], String[], String)` según versión del SDK.
         return CommandResult(-1, "", "UserService de Shizuku aún no enlazado")
     }
 
@@ -197,32 +192,69 @@ class ShizukuPrivilegeProvider(
         }
     }
 
-    override fun startInteractiveProcess(command: String): Process? {
-        // TODO: `Shizuku.newProcess` es privado en dev.rikka.shizuku:api 13.1.5.
-        // Para streaming en tiempo real bajo Shizuku, usar socket Unix / FIFO entre LuaUserService y la app.
-        return null
+    fun stageExecutable(sourcePath: String, targetPath: String): Boolean {
+        val service = ensureUserServiceBlocking() ?: return false
+        return try {
+            service.stageExecutable(sourcePath, targetPath)
+        } catch (_: Exception) {
+            false
+        }
     }
+
+    fun runStreamingBlocking(
+        command: String,
+        onStdout: (String) -> Unit,
+        onStderr: (String) -> Unit
+    ): Int {
+        val service = ensureUserServiceBlocking() ?: return -1
+        val doneLatch = CountDownLatch(1)
+        var exitCode = -1
+
+        val callback = object : ILuaOutputCallback.Stub() {
+            override fun onStdout(line: String?) {
+                if (line != null) onStdout(line)
+            }
+
+            override fun onStderr(line: String?) {
+                if (line != null) onStderr(line)
+            }
+
+            override fun onFinished(code: Int) {
+                exitCode = code
+                doneLatch.countDown()
+            }
+        }
+
+        return try {
+            service.startStreamingCommand(command, callback)
+            doneLatch.await()
+            exitCode
+        } catch (e: Exception) {
+            onStderr(e.message ?: "Error de comunicación con Shizuku UserService")
+            -1
+        }
+    }
+
+    fun stopStreamingCommand() {
+        try {
+            userService?.stopStreamingCommand()
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun startInteractiveProcess(command: String): Process? = null
 
     private fun ensureUserServiceBlocking(): ILuaUserService? {
         userService?.let { return it }
         if (!isAvailable()) return null
         val latch = CountDownLatch(1)
-        val tempConn = object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-                userService = ILuaUserService.Stub.asInterface(service)
-                isBound = true
-                latch.countDown()
-            }
-
-            override fun onServiceDisconnected(name: ComponentName?) {
-                userService = null
-                isBound = false
-            }
-        }
+        bindLatch = latch
         try {
-            Shizuku.bindUserService(userServiceArgs, tempConn)
-            latch.await(2500, TimeUnit.MILLISECONDS)
+            Shizuku.bindUserService(userServiceArgs, serviceConnection)
+            latch.await(3500, TimeUnit.MILLISECONDS)
         } catch (_: Throwable) {
+        } finally {
+            bindLatch = null
         }
         return userService
     }

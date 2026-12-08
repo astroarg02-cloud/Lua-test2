@@ -35,7 +35,10 @@ class GameDetector(
 
     fun isProcessRunning(packageName: String): Pair<Boolean, String?> {
         val provider = privilegeManager.activeProviderOrNull() ?: return false to null
-        val res = provider.execute("pidof -s $packageName || pidof $packageName")
+        // En algunos dispositivos toybox `pidof -s` falla o el nombre en /proc/stat se trunca a 15 chars;
+        // combinamos pidof, pgrep y ps -A para detectar con precisión el paquete completo.
+        val cmd = "pidof $packageName 2>/dev/null || pgrep -f '^$packageName\$' 2>/dev/null || ps -A -o PID,ARGS 2>/dev/null | grep -E '[[:space:]]$packageName([[:space:]]|\$)' | grep -v grep | head -n 1"
+        val res = provider.execute(cmd)
         val pid = res.stdout.trim().split(Regex("\\s+")).firstOrNull()?.takeIf {
             it.isNotEmpty() && it.all(Char::isDigit)
         }

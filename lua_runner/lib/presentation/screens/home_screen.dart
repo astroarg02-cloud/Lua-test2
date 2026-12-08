@@ -30,6 +30,23 @@ class HomeScreen extends ConsumerWidget {
         (targetGame?.installed ?? false) &&
         (targetGame?.isRunning ?? false);
 
+    final String? blockerReason = switch ((
+      env.injection.isRunning,
+      env.privilege.active == ActivePrivilege.none,
+      selectedScript == null,
+      targetGame?.installed ?? false,
+      targetGame?.isRunning ?? false,
+    )) {
+      (true, _, _, _, _) => null,
+      (_, true, _, _, _) => env.privilege.message,
+      (_, _, true, _, _) => 'Añade o selecciona un script Lua para continuar.',
+      (_, _, _, false, _) =>
+        'El paquete ${targetGame?.displayName ?? settings.targetPackage} no está instalado.',
+      (_, _, _, true, false) =>
+        'Abre ${targetGame?.displayName ?? settings.targetPackage} para activar su proceso.',
+      _ => null,
+    };
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Ejecutor Lua'),
@@ -162,40 +179,64 @@ class HomeScreen extends ConsumerWidget {
                   top: BorderSide(color: Theme.of(context).dividerColor, width: 0.5),
                 ),
               ),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: PillButton(
-                      label: 'Inyectar',
-                      backgroundColor: accent,
-                      onPressed: canInject
-                          ? () async {
-                              final err = await ref
-                                  .read(environmentProvider.notifier)
-                                  .inject(selectedScript);
+                  if (blockerReason != null) ...[
+                    Text(
+                      blockerReason,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).textTheme.bodySmall?.color?.withValues(alpha: 0.7),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  Row(
+                    children: [
+                      Expanded(
+                        child: PillButton(
+                          label: 'Inyectar',
+                          backgroundColor: accent,
+                          visualEnabled: canInject,
+                          onPressed: env.injection.isRunning
+                              ? null
+                              : () async {
+                                  if (!canInject || selectedScript == null) {
+                                    await ref.read(environmentProvider.notifier).refreshAll();
+                                    if (context.mounted && blockerReason != null) {
+                                      _showMessage(context, blockerReason);
+                                    }
+                                    return;
+                                  }
+                                  final err = await ref
+                                      .read(environmentProvider.notifier)
+                                      .inject(selectedScript);
+                                  if (err != null && context.mounted) {
+                                    _showMessage(context, err);
+                                  }
+                                },
+                        ),
+                      ),
+                      if (env.injection.isRunning) ...[
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: PillButton(
+                            label: 'Detener',
+                            backgroundColor: const Color(0xFFFF3B30),
+                            onPressed: () async {
+                              await HapticFeedback.heavyImpact();
+                              final err = await ref.read(environmentProvider.notifier).stop();
                               if (err != null && context.mounted) {
                                 _showMessage(context, err);
                               }
-                            }
-                          : null,
-                    ),
+                            },
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                  if (env.injection.isRunning) ...[
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: PillButton(
-                        label: 'Detener',
-                        backgroundColor: const Color(0xFFFF3B30),
-                        onPressed: () async {
-                          await HapticFeedback.heavyImpact();
-                          final err = await ref.read(environmentProvider.notifier).stop();
-                          if (err != null && context.mounted) {
-                            _showMessage(context, err);
-                          }
-                        },
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),

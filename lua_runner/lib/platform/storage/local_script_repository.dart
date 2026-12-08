@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -58,16 +59,21 @@ class LocalScriptRepository implements ScriptRepository {
       final picked = await FilePicker.pickFiles(
         type: FileType.any,
         allowMultiple: false,
+        withData: true,
       );
       if (picked == null || picked.files.isEmpty) {
         throw const ValidationFailure('Selección cancelada.');
       }
       final file = picked.files.first;
       final sourcePath = file.path;
-      if (sourcePath == null) {
-        throw const StorageFailure('No se pudo acceder a la ruta del archivo seleccionado.');
+      final String content;
+      if (sourcePath != null) {
+        content = await File(sourcePath).readAsString();
+      } else if (file.bytes != null) {
+        content = utf8.decode(file.bytes!);
+      } else {
+        throw const StorageFailure('No se pudo leer el archivo seleccionado.');
       }
-      final content = await File(sourcePath).readAsString();
       return await importFromText(name: file.name, content: content);
     } catch (e) {
       if (e is AppFailure) rethrow;

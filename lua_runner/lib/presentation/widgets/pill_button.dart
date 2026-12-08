@@ -5,6 +5,7 @@ class PillButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final Color backgroundColor;
   final Color foregroundColor;
+  final bool visualEnabled;
 
   const PillButton({
     super.key,
@@ -12,15 +13,16 @@ class PillButton extends StatelessWidget {
     required this.onPressed,
     required this.backgroundColor,
     this.foregroundColor = Colors.white,
+    this.visualEnabled = true,
   });
 
   @override
   Widget build(BuildContext context) {
-    final enabled = onPressed != null;
+    final active = onPressed != null && visualEnabled;
     return AnimatedOpacity(
       duration: const Duration(milliseconds: 160),
       curve: Curves.easeInOut,
-      opacity: enabled ? 1.0 : 0.42,
+      opacity: active ? 1.0 : 0.42,
       child: SizedBox(
         height: 52,
         child: Material(
