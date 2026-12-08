@@ -55,7 +55,7 @@ class LocalScriptRepository implements ScriptRepository {
   @override
   Future<LuaScript> importFromFilePicker() async {
     try {
-      final picked = await FilePicker.platform.pickFiles(
+      final picked = await FilePicker.pickFiles(
         type: FileType.any,
         allowMultiple: false,
       );
