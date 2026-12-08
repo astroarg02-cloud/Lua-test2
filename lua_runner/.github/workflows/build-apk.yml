@@ -25,32 +25,20 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Instalar Android NDK y plataforma SDK 36
+      - name: Instalar Android NDK, CMake y plataforma SDK 36
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;26.3.11579264" "platforms;android-36" "build-tools;36.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;26.3.11579264" "cmake;3.22.1" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Compilar intérprete Lua 5.4.7 para Android (arm64-v8a y armeabi-v7a)
+      - name: Descargar fuentes de Lua 5.4.7 para el motor C++/NDK
         run: |
           set -e
           LUA_VER="5.4.7"
           curl -fsSL "https://www.lua.org/ftp/lua-${LUA_VER}.tar.gz" -o /tmp/lua.tar.gz
           tar -xzf /tmp/lua.tar.gz -C /tmp
-          cd "/tmp/lua-${LUA_VER}/src"
-
-          NDK_BIN="$ANDROID_HOME/ndk/26.3.11579264/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          CORE_SRCS=$(ls *.c | grep -v -E '^(lua\.c|luac\.c)$')
-
-          mkdir -p "${GITHUB_WORKSPACE}/android/app/src/main/jniLibs/arm64-v8a"
-          mkdir -p "${GITHUB_WORKSPACE}/android/app/src/main/jniLibs/armeabi-v7a"
-
-          "$NDK_BIN/aarch64-linux-android26-clang" -O2 -fPIE -pie -DLUA_USE_POSIX -DLUA_COMPAT_5_3 \
-            $CORE_SRCS lua.c -lm -ldl \
-            -o "${GITHUB_WORKSPACE}/android/app/src/main/jniLibs/arm64-v8a/liblua.so"
-
-          "$NDK_BIN/armv7a-linux-androideabi26-clang" -O2 -fPIE -pie -DLUA_USE_POSIX -DLUA_COMPAT_5_3 \
-            $CORE_SRCS lua.c -lm -ldl \
-            -o "${GITHUB_WORKSPACE}/android/app/src/main/jniLibs/armeabi-v7a/liblua.so"
+          rm -rf android/app/src/main/cpp/lua
+          mkdir -p android/app/src/main/cpp/lua
+          cp /tmp/lua-${LUA_VER}/src/*.c /tmp/lua-${LUA_VER}/src/*.h android/app/src/main/cpp/lua/
 
       - name: Generar wrapper Gradle si no existe
         run: |

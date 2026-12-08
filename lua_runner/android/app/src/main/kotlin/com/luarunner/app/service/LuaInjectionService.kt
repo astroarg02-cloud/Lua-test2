@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import com.luarunner.app.MainActivity
 import com.luarunner.app.R
 import com.luarunner.app.logging.NativeEventBus
+import com.luarunner.app.lua.LuaBridge
 import com.luarunner.app.privilege.ActivePrivilege
 import com.luarunner.app.privilege.PrivilegeManager
 import com.luarunner.app.privilege.PrivilegeMode
@@ -22,6 +23,10 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
+/**
+ * Servicio en primer plano (specialUse) que ejecuta el motor Lua 5.4 embebido (liblua_engine.so)
+ * sobre un hilo dedicado de prioridad baja, manteniendo vivo el script en segundo plano.
+ */
 class LuaInjectionService : Service() {
 
     companion object {
@@ -53,13 +58,11 @@ class LuaInjectionService : Service() {
 
     private lateinit var privilegeManager: PrivilegeManager
     private val userStopRequested = AtomicBoolean(false)
-
-    @Volatile
-    private var activeProcess: Process? = null
     private var workerThread: Thread? = null
 
     override fun onCreate() {
         super.onCreate()
+        LuaBridge.nativeInit(applicationContext.assets, filesDir.absolutePath)
         privilegeManager = PrivilegeManager(applicationContext)
         createNotificationChannel()
     }
@@ -117,7 +120,7 @@ class LuaInjectionService : Service() {
         keepAlive: Boolean,
         maxRetries: Int
     ) {
-        killChildProcess()
+        cancelAndJoinWorker()
         userStopRequested.set(false)
         isRunning = true
         currentScriptName = scriptName
@@ -138,43 +141,35 @@ class LuaInjectionService : Service() {
                         return@thread
                     }
 
-                    val preparedPath = prepareWorkingScript(sourceScriptPath, privilegeCheck.active)
+                    val preparedPath = prepareWorkingScript(sourceScriptPath)
                     if (preparedPath == null) {
                         stopInjection("No se pudo preparar o leer el script en el directorio de trabajo")
-                        return@thread
-                    }
-
-                    val luaBinary = resolveLuaInterpreter(privilegeCheck.active)
-                    if (luaBinary == null) {
-                        NativeEventBus.emitConsole(
-                            "stderr",
-                            "No se encontró el intérprete 'lua' ejecutable en el dispositivo."
-                        )
-                        stopInjection("Intérprete Lua no disponible")
                         return@thread
                     }
 
                     NativeEventBus.emitLog(
                         "info",
                         "Watchdog",
-                        "Iniciando proceso (intento ${attempt + 1}/${effectiveMaxRetries + 1})"
+                        "Iniciando motor Lua embebido (intento ${attempt + 1}/${effectiveMaxRetries + 1})"
                     )
 
-                    val exitCode = executeLuaProcess(
-                        privilege = privilegeCheck.active,
-                        luaBinary = luaBinary,
-                        scriptPath = preparedPath,
-                        targetPackage = targetPackage
+                    val ok = LuaBridge.nativeRunFile(
+                        filePath = preparedPath,
+                        targetPackage = targetPackage,
+                        maxInstructions = 0L
                     )
 
                     if (userStopRequested.get()) {
                         break
                     }
 
-                    NativeEventBus.emitConsole("stderr", "El proceso finalizó con código $exitCode")
+                    if (ok) {
+                        stopInjection("Script finalizado correctamente")
+                        break
+                    }
 
                     if (attempt >= effectiveMaxRetries) {
-                        stopInjection("Proceso finalizado (código salida $exitCode)")
+                        stopInjection("Límite de reintentos alcanzado tras error en el script")
                         break
                     }
 
@@ -196,7 +191,7 @@ class LuaInjectionService : Service() {
         }
     }
 
-    private fun prepareWorkingScript(sourcePath: String, privilege: ActivePrivilege): String? {
+    private fun prepareWorkingScript(sourcePath: String): String? {
         val sourceFile = File(sourcePath)
         if (!sourceFile.exists() || !sourceFile.canRead()) {
             NativeEventBus.emitLog("error", "Storage", "Archivo origen ilegible: $sourcePath")
@@ -206,104 +201,13 @@ class LuaInjectionService : Service() {
         val workDir = File(filesDir, "workdir").apply { mkdirs() }
         val workFile = File(workDir, "active_script.lua")
         sourceFile.copyTo(workFile, overwrite = true)
-        workFile.setReadable(true, false)
-
-        if (!workFile.canRead()) {
-            NativeEventBus.emitLog("error", "Storage", "Sin permisos de lectura en ${workFile.absolutePath}")
-            return null
-        }
-
-        if (privilege == ActivePrivilege.SHIZUKU) {
-            val shizukuPath = "/data/local/tmp/lua_runner_active.lua"
-            val ok = privilegeManager.shizukuProvider.writeStagingScript(
-                shizukuPath,
-                workFile.readText()
-            )
-            if (ok) return shizukuPath
-            NativeEventBus.emitLog("warn", "Shizuku", "Fallo staging en /data/local/tmp; usando ruta local")
-        }
-
-        return workFile.absolutePath
-    }
-
-    private fun resolveLuaInterpreter(privilege: ActivePrivilege): String? {
-        val jniLua = File(applicationInfo.nativeLibraryDir, "liblua.so")
-        if (jniLua.exists()) {
-            if (privilege == ActivePrivilege.SHIZUKU) {
-                // Comprueba si Shizuku (shell) puede ejecutar directamente desde nativeLibraryDir;
-                // si SELinux lo impide, copia el binario a /data/local/tmp/lua_runner_bin.
-                val test = privilegeManager.shizukuProvider.execute("'${jniLua.absolutePath}' -v")
-                if (test.stdout.contains("Lua")) {
-                    return jniLua.absolutePath
-                }
-                val tmpBin = "/data/local/tmp/lua_runner_bin"
-                if (privilegeManager.shizukuProvider.stageExecutable(jniLua.absolutePath, tmpBin)) {
-                    return tmpBin
-                }
-            }
-            if (jniLua.canExecute()) {
-                return jniLua.absolutePath
-            }
-        }
-
-        val localLua = File(filesDir, "bin/lua")
-        if (localLua.exists()) {
-            localLua.setExecutable(true, true)
-            if (localLua.canExecute()) return localLua.absolutePath
-        }
-
-        val checkSystem = privilegeManager.activeProviderOrNull()?.execute("which lua")
-        val sysPath = checkSystem?.stdout?.trim()?.lineSequence()?.firstOrNull()
-        if (!sysPath.isNullOrBlank()) return sysPath
-
-        return null
-    }
-
-    private fun executeLuaProcess(
-        privilege: ActivePrivilege,
-        luaBinary: String,
-        scriptPath: String,
-        targetPackage: String
-    ): Int {
-        val scriptsDir = File(filesDir, "scripts").absolutePath
-        val luaPathEnv = "$scriptsDir/?.lua;;"
-        val luaExec = "'$luaBinary' -e \"io.stdout:setvbuf('line');io.stderr:setvbuf('line')\" '$scriptPath'"
-        val command =
-            "export LUA_PATH='$luaPathEnv' TARGET_PKG='$targetPackage'; " +
-                "if command -v nice >/dev/null 2>&1; then exec nice -n 15 $luaExec; else exec $luaExec; fi"
-
-        if (privilege == ActivePrivilege.ROOT) {
-            val process = privilegeManager.rootProvider.startInteractiveProcess(command) ?: return -1
-            activeProcess = process
-
-            val outThread = thread(start = true) {
-                process.inputStream.bufferedReader().useLines { lines ->
-                    lines.forEach { NativeEventBus.emitConsole("stdout", it) }
-                }
-            }
-            val errThread = thread(start = true) {
-                process.errorStream.bufferedReader().useLines { lines ->
-                    lines.forEach { NativeEventBus.emitConsole("stderr", it) }
-                }
-            }
-
-            val exitCode = process.waitFor()
-            outThread.join(500)
-            errThread.join(500)
-            activeProcess = null
-            return exitCode
-        }
-
-        return privilegeManager.shizukuProvider.runStreamingBlocking(
-            command = command,
-            onStdout = { line -> NativeEventBus.emitConsole("stdout", line) },
-            onStderr = { line -> NativeEventBus.emitConsole("stderr", line) }
-        )
+        workFile.setReadable(true, true)
+        return if (workFile.canRead()) workFile.absolutePath else null
     }
 
     private fun stopInjection(reason: String) {
         userStopRequested.set(true)
-        killChildProcess()
+        LuaBridge.nativeCancel()
         isRunning = false
         val stoppedScript = currentScriptName
         val stoppedTarget = currentTargetPackage
@@ -322,25 +226,22 @@ class LuaInjectionService : Service() {
         stopSelf()
     }
 
-    private fun killChildProcess() {
-        privilegeManager.shizukuProvider.stopStreamingCommand()
-        val proc = activeProcess ?: return
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                proc.destroyForcibly()
-            } else {
-                proc.destroy()
+    private fun cancelAndJoinWorker() {
+        LuaBridge.nativeCancel()
+        val prev = workerThread
+        if (prev != null && prev != Thread.currentThread() && prev.isAlive) {
+            prev.interrupt()
+            try {
+                prev.join(2000)
+            } catch (_: InterruptedException) {
             }
-        } catch (_: Exception) {
-        } finally {
-            activeProcess = null
         }
+        workerThread = null
     }
 
     override fun onDestroy() {
         userStopRequested.set(true)
-        killChildProcess()
-        workerThread?.interrupt()
+        cancelAndJoinWorker()
         isRunning = false
         super.onDestroy()
     }

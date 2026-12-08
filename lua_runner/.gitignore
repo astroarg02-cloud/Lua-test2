@@ -7,5 +7,7 @@ android/.gradle/
 android/local.properties
 android/**/GeneratedPluginRegistrant.*
 android/app/src/main/jniLibs/
+android/app/src/main/cpp/lua/
+android/app/.cxx/
 *.iml
 .idea/

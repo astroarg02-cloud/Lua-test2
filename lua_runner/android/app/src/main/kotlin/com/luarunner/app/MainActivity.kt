@@ -12,6 +12,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.luarunner.app.game.GameDetector
 import com.luarunner.app.logging.NativeEventBus
+import com.luarunner.app.lua.LuaBridge
 import com.luarunner.app.privilege.PrivilegeManager
 import com.luarunner.app.privilege.PrivilegeMode
 import com.luarunner.app.service.LuaInjectionService
@@ -36,6 +37,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        LuaBridge.nativeInit(applicationContext.assets, filesDir.absolutePath)
         privilegeManager = PrivilegeManager(applicationContext)
         gameDetector = GameDetector(applicationContext, privilegeManager)
 
