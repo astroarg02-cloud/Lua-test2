@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../domain/entities/privilege_status.dart';
 
 class StatusChip extends StatelessWidget {

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/theme/app_theme.dart';
@@ -21,49 +21,49 @@ class SettingsScreen extends ConsumerWidget {
         children: [
           const _SectionTitle('VÍA DE PRIVILEGIOS'),
           Card(
-            child: Column(
-              children: [
-                for (int i = 0; i < PrivilegeMode.values.length; i++) ...[
-                  if (i > 0) const Divider(indent: 16),
-                  RadioListTile<PrivilegeMode>(
-                    title: Text(PrivilegeMode.values[i].label),
-                    value: PrivilegeMode.values[i],
-                    groupValue: settings.privilegeMode,
-                    onChanged: (val) async {
-                      if (val == null) return;
-                      await notifier.update(settings.copyWith(privilegeMode: val));
-                      await ref.read(environmentProvider.notifier).refreshAll();
-                    },
-                  ),
+            child: RadioGroup<PrivilegeMode>(
+              groupValue: settings.privilegeMode,
+              onChanged: (val) async {
+                if (val == null) return;
+                await notifier.update(settings.copyWith(privilegeMode: val));
+                await ref.read(environmentProvider.notifier).refreshAll();
+              },
+              child: Column(
+                children: [
+                  for (int i = 0; i < PrivilegeMode.values.length; i++) ...[
+                    if (i > 0) const Divider(indent: 16),
+                    RadioListTile<PrivilegeMode>(
+                      title: Text(PrivilegeMode.values[i].label),
+                      value: PrivilegeMode.values[i],
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
           const SizedBox(height: 18),
           const _SectionTitle('PAQUETE DESTINO'),
           Card(
-            child: Column(
-              children: [
-                RadioListTile<String>(
-                  title: const Text('Free Fire'),
-                  subtitle: const Text('com.dts.freefireth'),
-                  value: 'com.dts.freefireth',
-                  groupValue: settings.targetPackage,
-                  onChanged: (val) {
-                    if (val != null) notifier.update(settings.copyWith(targetPackage: val));
-                  },
-                ),
-                const Divider(indent: 16),
-                RadioListTile<String>(
-                  title: const Text('Free Fire Max'),
-                  subtitle: const Text('com.dts.freefiremax'),
-                  value: 'com.dts.freefiremax',
-                  groupValue: settings.targetPackage,
-                  onChanged: (val) {
-                    if (val != null) notifier.update(settings.copyWith(targetPackage: val));
-                  },
-                ),
-              ],
+            child: RadioGroup<String>(
+              groupValue: settings.targetPackage,
+              onChanged: (val) {
+                if (val != null) notifier.update(settings.copyWith(targetPackage: val));
+              },
+              child: const Column(
+                children: [
+                  RadioListTile<String>(
+                    title: Text('Free Fire'),
+                    subtitle: Text('com.dts.freefireth'),
+                    value: 'com.dts.freefireth',
+                  ),
+                  Divider(indent: 16),
+                  RadioListTile<String>(
+                    title: Text('Free Fire Max'),
+                    subtitle: Text('com.dts.freefiremax'),
+                    value: 'com.dts.freefiremax',
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 18),
