@@ -1,0 +1,3 @@
+-keep class com.luarunner.app.service.LuaUserService { *; }
+-keep class com.luarunner.app.ILuaUserService** { *; }
+-keep class rikka.shizuku.** { *; }
