@@ -93,9 +93,10 @@ class MainActivity : FlutterActivity() {
 
             "inspectGames" -> {
                 val modeStr = call.argument<String>("mode")
+                val targetPkg = call.argument<String>("targetPackage")
                 privilegeManager.preferredMode = PrivilegeMode.fromWire(modeStr)
                 thread(start = true) {
-                    val games = gameDetector.inspectGames().map { g ->
+                    val games = gameDetector.inspectGames(targetPkg).map { g ->
                         mapOf(
                             "packageName" to g.packageName,
                             "displayName" to g.displayName,

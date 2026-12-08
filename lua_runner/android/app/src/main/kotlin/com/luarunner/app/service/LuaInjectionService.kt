@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.Process as AndroidProcess
 import androidx.core.app.NotificationCompat
 import com.luarunner.app.MainActivity
 import com.luarunner.app.R
@@ -124,6 +125,7 @@ class LuaInjectionService : Service() {
         NativeEventBus.emitState(true, scriptName, targetPackage)
 
         workerThread = thread(start = true, name = "LuaWatchdogWorker") {
+            AndroidProcess.setThreadPriority(AndroidProcess.THREAD_PRIORITY_BACKGROUND)
             var attempt = 0
             val effectiveMaxRetries = if (keepAlive) maxRetries else 0
 
@@ -265,9 +267,10 @@ class LuaInjectionService : Service() {
     ): Int {
         val scriptsDir = File(filesDir, "scripts").absolutePath
         val luaPathEnv = "$scriptsDir/?.lua;;"
+        val luaExec = "'$luaBinary' -e \"io.stdout:setvbuf('line');io.stderr:setvbuf('line')\" '$scriptPath'"
         val command =
-            "LUA_PATH='$luaPathEnv' TARGET_PKG='$targetPackage' " +
-                "'$luaBinary' -e \"io.stdout:setvbuf('line');io.stderr:setvbuf('line')\" '$scriptPath'"
+            "export LUA_PATH='$luaPathEnv' TARGET_PKG='$targetPackage'; " +
+                "if command -v nice >/dev/null 2>&1; then exec nice -n 15 $luaExec; else exec $luaExec; fi"
 
         if (privilege == ActivePrivilege.ROOT) {
             val process = privilegeManager.rootProvider.startInteractiveProcess(command) ?: return -1

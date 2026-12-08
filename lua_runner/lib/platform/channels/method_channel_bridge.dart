@@ -42,11 +42,14 @@ class MethodChannelBridge implements NativeBridgeRepository {
   }
 
   @override
-  Future<List<GameInfo>> inspectGames(PrivilegeMode mode) async {
+  Future<List<GameInfo>> inspectGames(PrivilegeMode mode, {String? targetPackage}) async {
     try {
       final rawList = await _methods.invokeListMethod<dynamic>(
         'inspectGames',
-        {'mode': mode.wire},
+        {
+          'mode': mode.wire,
+          if (targetPackage != null) 'targetPackage': targetPackage,
+        },
       );
       if (rawList == null) return const [];
       return rawList.map((item) {

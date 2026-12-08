@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/errors/app_failure.dart';
 import '../../core/logging/app_logger.dart';
@@ -218,19 +219,57 @@ class EnvironmentState {
 
 class EnvironmentNotifier extends Notifier<EnvironmentState> {
   Timer? _pollTimer;
+  Timer? _consoleFlushTimer;
   StreamSubscription<Map<String, dynamic>>? _eventSub;
+  AppLifecycleListener? _lifecycleListener;
+  final List<ConsoleEntry> _pendingConsole = [];
+  bool _isForeground = true;
+  bool _isRefreshing = false;
 
   @override
   EnvironmentState build() {
     ref.onDispose(() {
       _pollTimer?.cancel();
+      _consoleFlushTimer?.cancel();
       _eventSub?.cancel();
+      _lifecycleListener?.dispose();
     });
 
+    _lifecycleListener = AppLifecycleListener(
+      onResume: _onForeground,
+      onPause: _onBackground,
+      onHide: _onBackground,
+      onInactive: _onBackground,
+    );
+
     _subscribeEvents();
-    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => refreshAll());
+    _startPolling();
     Future.microtask(refreshAll);
     return const EnvironmentState();
+  }
+
+  void _startPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (_isForeground) {
+        refreshAll();
+      }
+    });
+  }
+
+  void _onBackground() {
+    _isForeground = false;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _consoleFlushTimer?.cancel();
+    _consoleFlushTimer = null;
+  }
+
+  void _onForeground() {
+    _isForeground = true;
+    _flushConsole();
+    _startPolling();
+    refreshAll();
   }
 
   void _subscribeEvents() {
@@ -249,11 +288,13 @@ class EnvironmentNotifier extends Notifier<EnvironmentState> {
           message: event['message'] as String? ?? '',
           timestamp: ts,
         );
-        final updated = [...state.console, entry];
-        if (updated.length > 400) {
-          updated.removeRange(0, updated.length - 400);
+        _pendingConsole.add(entry);
+        if (_pendingConsole.length > 250) {
+          _pendingConsole.removeRange(0, _pendingConsole.length - 250);
         }
-        state = state.copyWith(console: updated);
+        if (_isForeground) {
+          _consoleFlushTimer ??= Timer(const Duration(milliseconds: 200), _flushConsole);
+        }
       } else if (type == 'state') {
         final running = event['running'] as bool? ?? false;
         final reason = event['reason'] as String?;
@@ -277,26 +318,49 @@ class EnvironmentNotifier extends Notifier<EnvironmentState> {
     });
   }
 
+  void _flushConsole() {
+    _consoleFlushTimer?.cancel();
+    _consoleFlushTimer = null;
+    if (_pendingConsole.isEmpty) return;
+
+    final combined = [...state.console, ..._pendingConsole];
+    _pendingConsole.clear();
+    if (combined.length > 250) {
+      combined.removeRange(0, combined.length - 250);
+    }
+    state = state.copyWith(console: combined);
+  }
+
   void appendSystemConsole(String message) {
     final entry = ConsoleEntry(
       stream: 'system',
       message: message,
       timestamp: DateTime.now(),
     );
-    state = state.copyWith(console: [...state.console, entry]);
+    final updated = [...state.console, entry];
+    if (updated.length > 250) {
+      updated.removeRange(0, updated.length - 250);
+    }
+    state = state.copyWith(console: updated);
   }
 
   void clearConsole() {
+    _pendingConsole.clear();
     state = state.copyWith(console: const []);
   }
 
   Future<void> refreshAll() async {
+    if (_isRefreshing) return;
+    _isRefreshing = true;
     final bridge = ref.read(nativeBridgeProvider);
     final settings = ref.read(settingsProvider);
 
     try {
       final priv = await bridge.checkPrivileges(settings.privilegeMode);
-      final games = await bridge.inspectGames(settings.privilegeMode);
+      final games = await bridge.inspectGames(
+        settings.privilegeMode,
+        targetPackage: settings.targetPackage,
+      );
       final serviceStatus = await bridge.getServiceStatus();
       final batteryIgnored = await bridge.isBatteryOptimizationIgnored();
 
@@ -309,6 +373,8 @@ class EnvironmentNotifier extends Notifier<EnvironmentState> {
       );
     } on AppFailure catch (e) {
       state = state.copyWith(lastError: e.message);
+    } finally {
+      _isRefreshing = false;
     }
   }
 
