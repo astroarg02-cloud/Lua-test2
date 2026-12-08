@@ -263,7 +263,11 @@ class LuaInjectionService : Service() {
         scriptPath: String,
         targetPackage: String
     ): Int {
-        val command = "TARGET_PKG='$targetPackage' '$luaBinary' '$scriptPath'"
+        val scriptsDir = File(filesDir, "scripts").absolutePath
+        val luaPathEnv = "$scriptsDir/?.lua;;"
+        val command =
+            "LUA_PATH='$luaPathEnv' TARGET_PKG='$targetPackage' " +
+                "'$luaBinary' -e \"io.stdout:setvbuf('line');io.stderr:setvbuf('line')\" '$scriptPath'"
 
         if (privilege == ActivePrivilege.ROOT) {
             val process = privilegeManager.rootProvider.startInteractiveProcess(command) ?: return -1

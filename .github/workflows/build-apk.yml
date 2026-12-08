@@ -47,11 +47,11 @@ jobs:
           mkdir -p "${GITHUB_WORKSPACE}/lua_runner/android/app/src/main/jniLibs/arm64-v8a"
           mkdir -p "${GITHUB_WORKSPACE}/lua_runner/android/app/src/main/jniLibs/armeabi-v7a"
 
-          "$NDK_BIN/aarch64-linux-android26-clang" -O2 -fPIE -pie -DLUA_USE_POSIX \
+          "$NDK_BIN/aarch64-linux-android26-clang" -O2 -fPIE -pie -DLUA_USE_POSIX -DLUA_COMPAT_5_3 \
             $CORE_SRCS lua.c -lm -ldl \
             -o "${GITHUB_WORKSPACE}/lua_runner/android/app/src/main/jniLibs/arm64-v8a/liblua.so"
 
-          "$NDK_BIN/armv7a-linux-androideabi26-clang" -O2 -fPIE -pie -DLUA_USE_POSIX \
+          "$NDK_BIN/armv7a-linux-androideabi26-clang" -O2 -fPIE -pie -DLUA_USE_POSIX -DLUA_COMPAT_5_3 \
             $CORE_SRCS lua.c -lm -ldl \
             -o "${GITHUB_WORKSPACE}/lua_runner/android/app/src/main/jniLibs/armeabi-v7a/liblua.so"
 
