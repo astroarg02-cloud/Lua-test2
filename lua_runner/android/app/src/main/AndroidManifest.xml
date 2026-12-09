@@ -19,7 +19,7 @@
     </queries>
 
     <application
-        android:label="Ejecutor Lua"
+        android:label="Lua6"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false">

@@ -49,7 +49,41 @@ class HomeScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ejecutor Lua'),
+        toolbarHeight: 62,
+        leadingWidth: 54,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 14),
+          child: Center(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset(
+                'assets/images/app_icon.png',
+                width: 34,
+                height: 34,
+                fit: BoxFit.cover,
+              ),
+            ),
+          ),
+        ),
+        title: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Lua6'),
+            Text(
+              '𝗦𝗲𝗶𝘀𝟲 𝗧𝗲𝗮𝗺®',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                letterSpacing: 0.2,
+                color: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.color
+                    ?.withValues(alpha: 0.72),
+              ),
+            ),
+          ],
+        ),
         actions: [
           IconButton(
             onPressed: () {

@@ -1,4 +1,4 @@
-# Ejecutor Lua (Android)
+# Lua6 (Android)
 
 Aplicación Flutter + Kotlin con estética iOS sobre Material 3 para gestionar y ejecutar scripts Lua vinculados a `com.dts.freefireth` o `com.dts.freefiremax` mediante **Root** o **Shizuku**, con servicio en primer plano (`specialUse`).
 
