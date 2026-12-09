@@ -62,6 +62,7 @@ public:
 private:
     static void instructionHook(lua_State* L, lua_Debug* ar);
     static int tracebackHandler(lua_State* L);
+    static void warnHandler(void* ud, const char* msg, int tocont);
 
     bool readAsset(const std::string& name, std::string& outBuffer);
     bool readFile(const std::string& path, std::string& outBuffer);
@@ -73,6 +74,7 @@ private:
     uint64_t executedBatches_ = 0;
     uint64_t maxInstructions_ = 0;
     std::string targetPackage_;
+    std::string warnBuffer_;
     static constexpr int kHookStep = 10000;
 };
 

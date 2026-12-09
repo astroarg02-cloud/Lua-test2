@@ -22,6 +22,7 @@ LuaSession::LuaSession(uint64_t maxInstructions, std::string targetPackage)
         lua_pushlightuserdata(L_, this);
         lua_setfield(L_, LUA_REGISTRYINDEX, kSessionRegKey);
 
+        lua_setwarnf(L_, &LuaSession::warnHandler, this);
         registerSandboxLibraries(L_);
         lua_sethook(L_, &LuaSession::instructionHook, LUA_MASKCOUNT, kHookStep);
     }
@@ -31,6 +32,16 @@ LuaSession::~LuaSession() {
     if (L_) {
         lua_close(L_);
         L_ = nullptr;
+    }
+}
+
+void LuaSession::warnHandler(void* ud, const char* msg, int tocont) {
+    auto* session = static_cast<LuaSession*>(ud);
+    if (!session || !msg) return;
+    session->warnBuffer_.append(msg);
+    if (!tocont) {
+        emitHostConsole("stderr", session->warnBuffer_.c_str());
+        session->warnBuffer_.clear();
     }
 }
 
