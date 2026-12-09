@@ -130,7 +130,9 @@ Java_com_luarunner_app_lua_LuaBridge_nativeRunFile(
     const bool ok = session->runFileScript(path, result);
 
     if (!ok) {
-        emitHostConsole("stderr", result.c_str());
+        if (!session->isCancelRequested()) {
+            emitHostConsole("stderr", result.c_str());
+        }
     } else if (result != "OK") {
         emitHostConsole("stdout", result.c_str());
     }

@@ -58,6 +58,9 @@ class LuaInjectionService : Service() {
 
     private lateinit var privilegeManager: PrivilegeManager
     private val userStopRequested = AtomicBoolean(false)
+    private val runGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile
+    private var currentStartId: Int = -1
     private var workerThread: Thread? = null
 
     override fun onCreate() {
@@ -70,6 +73,7 @@ class LuaInjectionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        currentStartId = startId
         when (intent?.action) {
             ACTION_STOP -> {
                 stopInjection("Detenido manualmente desde notificación o interfaz")
@@ -85,7 +89,7 @@ class LuaInjectionService : Service() {
 
                 if (scriptPath.isNullOrBlank()) {
                     NativeEventBus.emitLog("error", "Service", "Ruta de script vacía")
-                    stopSelf()
+                    stopSelfResult(startId)
                     return START_NOT_STICKY
                 }
 
@@ -120,6 +124,7 @@ class LuaInjectionService : Service() {
         keepAlive: Boolean,
         maxRetries: Int
     ) {
+        val gen = runGeneration.incrementAndGet()
         cancelAndJoinWorker()
         userStopRequested.set(false)
         isRunning = true
@@ -127,23 +132,26 @@ class LuaInjectionService : Service() {
         currentTargetPackage = targetPackage
         NativeEventBus.emitState(true, scriptName, targetPackage)
 
-        workerThread = thread(start = true, name = "LuaWatchdogWorker") {
+        workerThread = thread(start = true, name = "LuaWatchdogWorker-$gen") {
             AndroidProcess.setThreadPriority(AndroidProcess.THREAD_PRIORITY_BACKGROUND)
             var attempt = 0
             val effectiveMaxRetries = if (keepAlive) maxRetries else 0
 
             try {
-                while (!userStopRequested.get()) {
+                while (!userStopRequested.get() && runGeneration.get() == gen) {
                     val privilegeCheck = privilegeManager.evaluate()
+                    if (runGeneration.get() != gen || userStopRequested.get()) {
+                        return@thread
+                    }
                     if (privilegeCheck.active == ActivePrivilege.NONE) {
                         NativeEventBus.emitConsole("stderr", privilegeCheck.message)
-                        stopInjection("Privilegios perdidos o no disponibles")
+                        stopInjectionIfCurrent(gen, "Privilegios perdidos o no disponibles")
                         return@thread
                     }
 
                     val preparedPath = prepareWorkingScript(sourceScriptPath)
                     if (preparedPath == null) {
-                        stopInjection("No se pudo preparar o leer el script en el directorio de trabajo")
+                        stopInjectionIfCurrent(gen, "No se pudo preparar o leer el script en el directorio de trabajo")
                         return@thread
                     }
 
@@ -159,17 +167,17 @@ class LuaInjectionService : Service() {
                         maxInstructions = 0L
                     )
 
-                    if (userStopRequested.get()) {
+                    if (userStopRequested.get() || runGeneration.get() != gen) {
                         break
                     }
 
                     if (ok) {
-                        stopInjection("Script finalizado correctamente")
+                        stopInjectionIfCurrent(gen, "Script finalizado correctamente")
                         break
                     }
 
                     if (attempt >= effectiveMaxRetries) {
-                        stopInjection("Límite de reintentos alcanzado tras error en el script")
+                        stopInjectionIfCurrent(gen, "Límite de reintentos alcanzado tras error en el script")
                         break
                     }
 
@@ -185,8 +193,10 @@ class LuaInjectionService : Service() {
             } catch (_: InterruptedException) {
                 NativeEventBus.emitLog("info", "Watchdog", "Hilo detenido por interrupción")
             } catch (e: Exception) {
-                NativeEventBus.emitConsole("stderr", "Error en servicio de ejecución: ${e.message}")
-                stopInjection("Error inesperado en el trabajador")
+                if (runGeneration.get() == gen && !userStopRequested.get()) {
+                    NativeEventBus.emitConsole("stderr", "Error en servicio de ejecución: ${e.message}")
+                    stopInjectionIfCurrent(gen, "Error inesperado en el trabajador")
+                }
             }
         }
     }
@@ -205,7 +215,14 @@ class LuaInjectionService : Service() {
         return if (workFile.canRead()) workFile.absolutePath else null
     }
 
+    private fun stopInjectionIfCurrent(gen: Long, reason: String) {
+        if (runGeneration.get() == gen) {
+            stopInjection(reason)
+        }
+    }
+
     private fun stopInjection(reason: String) {
+        runGeneration.incrementAndGet()
         userStopRequested.set(true)
         LuaBridge.nativeCancel()
         isRunning = false
@@ -223,7 +240,12 @@ class LuaInjectionService : Service() {
             @Suppress("DEPRECATION")
             stopForeground(true)
         }
-        stopSelf()
+        val sid = currentStartId
+        if (sid >= 0) {
+            stopSelfResult(sid)
+        } else {
+            stopSelf()
+        }
     }
 
     private fun cancelAndJoinWorker() {
@@ -240,6 +262,7 @@ class LuaInjectionService : Service() {
     }
 
     override fun onDestroy() {
+        runGeneration.incrementAndGet()
         userStopRequested.set(true)
         cancelAndJoinWorker()
         isRunning = false

@@ -67,7 +67,7 @@ class _ConsolePanelState extends State<ConsolePanel> {
           ),
           const Divider(),
           Container(
-            height: 165,
+            height: 210,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF121214) : const Color(0xFFF9F9FB),
@@ -92,7 +92,7 @@ class _ConsolePanelState extends State<ConsolePanel> {
                       };
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 3),
-                        child: Text(
+                        child: SelectableText(
                           entry.message,
                           style: TextStyle(
                             fontFamily: 'monospace',

@@ -67,6 +67,12 @@ void LuaSession::instructionHook(lua_State* L, lua_Debug*) {
 }
 
 int LuaSession::tracebackHandler(lua_State* L) {
+    LuaSession* session = getSessionFromLua(L);
+    if (session && session->isCancelRequested()) {
+        lua_pushstring(L, "Ejecución detenida");
+        return 1;
+    }
+
     const char* msg = lua_tostring(L, 1);
     if (msg == nullptr) {
         if (luaL_callmeta(L, 1, "__tostring") && lua_type(L, -1) == LUA_TSTRING) {
