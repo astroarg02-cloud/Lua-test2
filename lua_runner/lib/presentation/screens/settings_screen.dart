@@ -23,10 +23,17 @@ class SettingsScreen extends ConsumerWidget {
           Card(
             child: RadioGroup<PrivilegeMode>(
               groupValue: settings.privilegeMode,
-              onChanged: (val) async {
+             onChanged: (val) async {
                 if (val == null) return;
                 await notifier.update(settings.copyWith(privilegeMode: val));
-                await ref.read(environmentProvider.notifier).refreshAll();
+                if (val == PrivilegeMode.shizuku) {
+                  final err = await ref.read(environmentProvider.notifier).requestShizuku();
+                  if (err != null && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+                  }
+                } else {
+                  await ref.read(environmentProvider.notifier).refreshAll();
+                }
               },
               child: Column(
                 children: [
