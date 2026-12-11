@@ -1,0 +1,5 @@
+-keep class com.luarunner.app.lua.LuaBridge { *; }
+-keep class com.luarunner.app.service.LuaUserService { *; }
+-keep class com.luarunner.app.ILuaUserService** { *; }
+-keep class com.luarunner.app.ILuaOutputCallback** { *; }
+-keep class rikka.shizuku.** { *; }

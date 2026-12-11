@@ -1,6 +1,6 @@
 {
-  "name": "Lua6",
-  "description": "Gestor y ejecutor de scripts Lua para procesos Android con Shizuku o Root.",
+  "name": "",
+  "description": "",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
