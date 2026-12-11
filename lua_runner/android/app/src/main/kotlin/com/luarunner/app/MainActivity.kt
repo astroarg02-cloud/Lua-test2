@@ -86,6 +86,7 @@ class MainActivity : FlutterActivity() {
             }
 
             "requestShizukuPermission" -> {
+                ensureNotificationPermission()
                 privilegeManager.shizukuProvider.requestPermission { granted ->
                     runOnUiThread {
                         result.success(granted)
@@ -198,6 +199,13 @@ class MainActivity : FlutterActivity() {
                     REQ_POST_NOTIFICATIONS
                 )
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::privilegeManager.isInitialized) {
+            privilegeManager.shizukuProvider.resolvePendingPermissionIfNeeded()
         }
     }
 
