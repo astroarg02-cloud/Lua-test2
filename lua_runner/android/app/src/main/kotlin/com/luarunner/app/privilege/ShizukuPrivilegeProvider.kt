@@ -1,13 +1,25 @@
 package com.luarunner.app.privilege
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.luarunner.app.BuildConfig
 import com.luarunner.app.ILuaOutputCallback
 import com.luarunner.app.ILuaUserService
+import com.luarunner.app.MainActivity
+import com.luarunner.app.R
 import com.luarunner.app.logging.NativeEventBus
 import com.luarunner.app.service.LuaUserService
 import rikka.shizuku.Shizuku
@@ -19,11 +31,15 @@ class ShizukuPrivilegeProvider(
 ) : PrivilegeProvider {
 
     companion object {
-        const val SHIZUKU_PACKAGE = "moe.shizuku.manager"
+        const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
         const val REQUEST_CODE_SHIZUKU = 10042
+        private const val SHIZUKU_CHANNEL_ID = "shizuku_status_channel"
+        private const val SHIZUKU_NOTIFICATION_ID = 4402
     }
 
     override val type: ActivePrivilege = ActivePrivilege.SHIZUKU
+
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
     private var userService: ILuaUserService? = null
@@ -84,6 +100,15 @@ class ShizukuPrivilegeProvider(
             val granted = grantResult == PackageManager.PERMISSION_GRANTED
             if (granted) {
                 bindUserServiceIfNeeded()
+                showShizukuNotification(
+                    title = "Shizuku conectado",
+                    text = "Lua6 tiene permiso autorizado en Shizuku"
+                )
+            } else {
+                showShizukuNotification(
+                    title = "Shizuku sin permiso",
+                    text = "Autoriza a Lua6 dentro de Shizuku para continuar"
+                )
             }
             onPermissionCallback?.invoke(granted)
             onPermissionCallback = null
@@ -107,7 +132,15 @@ class ShizukuPrivilegeProvider(
 
     fun isShizukuAppInstalled(): Boolean {
         return try {
-            context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    SHIZUKU_PACKAGE,
+                    PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
+            }
             true
         } catch (_: PackageManager.NameNotFoundException) {
             false
@@ -127,7 +160,8 @@ class ShizukuPrivilegeProvider(
     fun hasPermission(): Boolean {
         if (!isShizukuRunning()) return false
         return try {
-            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+            if (Shizuku.isPreV11()) false
+            else Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         } catch (_: Throwable) {
             false
         }
@@ -135,16 +169,117 @@ class ShizukuPrivilegeProvider(
 
     fun requestPermission(callback: (Boolean) -> Unit) {
         if (!isShizukuRunning()) {
+            showShizukuNotification(
+                title = "Shizuku detenido",
+                text = "Abre Shizuku e inicia el servicio para autorizar Lua6"
+            )
+            openShizukuManagerIfInstalled()
             callback(false)
             return
         }
+
         if (hasPermission()) {
             bindUserServiceIfNeeded()
+            showShizukuNotification(
+                title = "Shizuku conectado",
+                text = "Servicio Shizuku activo y autorizado para Lua6"
+            )
             callback(true)
             return
         }
+
+        val rationale = try {
+            Shizuku.shouldShowRequestPermissionRationale()
+        } catch (_: Throwable) {
+            false
+        }
+
+        if (rationale) {
+            showShizukuNotification(
+                title = "Permiso de Shizuku requerido",
+                text = "Activa Lua6 en 'Aplicaciones autorizadas' dentro de Shizuku"
+            )
+            openShizukuManagerIfInstalled()
+            callback(false)
+            return
+        }
+
         onPermissionCallback = callback
-        Shizuku.requestPermission(REQUEST_CODE_SHIZUKU)
+        mainHandler.post {
+            try {
+                Shizuku.requestPermission(REQUEST_CODE_SHIZUKU)
+            } catch (e: Throwable) {
+                NativeEventBus.emitLog("error", "Shizuku", "Error solicitando permiso: ${e.message}")
+                onPermissionCallback?.invoke(false)
+                onPermissionCallback = null
+            }
+        }
+    }
+
+    fun resolvePendingPermissionIfNeeded() {
+        val cb = onPermissionCallback ?: return
+        if (hasPermission()) {
+            bindUserServiceIfNeeded()
+            showShizukuNotification(
+                title = "Shizuku conectado",
+                text = "Lua6 tiene permiso autorizado en Shizuku"
+            )
+            onPermissionCallback = null
+            cb(true)
+        }
+    }
+
+    private fun openShizukuManagerIfInstalled() {
+        try {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)
+            if (launchIntent != null) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(launchIntent)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun showShizukuNotification(title: String, text: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val notifGranted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!notifGranted) return
+        }
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                SHIZUKU_CHANNEL_ID,
+                "Estado de Shizuku",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Notificaciones de conexión y autorización de Shizuku"
+            }
+            nm.createNotificationChannel(channel)
+        }
+
+        val openIntent = PendingIntent.getActivity(
+            context,
+            10,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val notification = NotificationCompat.Builder(context, SHIZUKU_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_lua)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openIntent)
+            .build()
+
+        nm.notify(SHIZUKU_NOTIFICATION_ID, notification)
     }
 
     fun bindUserServiceIfNeeded() {
