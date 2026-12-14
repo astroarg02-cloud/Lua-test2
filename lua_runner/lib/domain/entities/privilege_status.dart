@@ -61,12 +61,14 @@ class ShizukuRequestResult {
   final bool granted;
   final bool needsManualGrant;
   final bool shizukuNotRunning;
+  final bool shizukuInstalled;
   final String message;
 
   const ShizukuRequestResult({
     required this.granted,
     this.needsManualGrant = false,
     this.shizukuNotRunning = false,
+    this.shizukuInstalled = true,
     this.message = '',
   });
 }

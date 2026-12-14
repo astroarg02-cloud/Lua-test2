@@ -60,12 +60,27 @@ class SettingsScreen extends ConsumerWidget {
                       onPressed: () async {
                         if (env.privilege.shizukuRunning) {
                           await requestAndGuideShizuku(context, ref);
+                        } else if (env.privilege.shizukuInstalled) {
+                          final opened = await ref
+                              .read(environmentProvider.notifier)
+                              .openShizukuApp();
+                          if (!opened && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('No se pudo abrir la aplicación Shizuku.'),
+                              ),
+                            );
+                          }
                         } else {
-                          await ref.read(environmentProvider.notifier).openShizukuApp();
+                          await ref.read(environmentProvider.notifier).refreshAll();
                         }
                       },
                       child: Text(
-                        env.privilege.shizukuRunning ? 'Autorizar' : 'Abrir Shizuku',
+                        env.privilege.shizukuRunning
+                            ? 'Autorizar'
+                            : (env.privilege.shizukuInstalled
+                                ? 'Abrir Shizuku'
+                                : 'Reintentar'),
                       ),
                     ),
                   ),

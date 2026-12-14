@@ -95,6 +95,7 @@ class MainActivity : FlutterActivity() {
                                     "granted" to res.granted,
                                     "needsManualGrant" to res.needsManualGrant,
                                     "shizukuNotRunning" to res.shizukuNotRunning,
+                                    "shizukuInstalled" to res.shizukuInstalled,
                                     "message" to res.message
                                 )
                             )

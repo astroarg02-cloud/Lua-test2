@@ -14,34 +14,43 @@ Future<void> requestAndGuideShizuku(BuildContext context, WidgetRef ref) async {
   }
 
   if (res.needsManualGrant || res.shizukuNotRunning) {
+    final String title;
+    if (!res.shizukuInstalled && res.shizukuNotRunning) {
+      title = 'Shizuku no detectado';
+    } else if (res.shizukuNotRunning) {
+      title = 'Shizuku detenido';
+    } else {
+      title = 'Autorizar en Shizuku';
+    }
+
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text(
-          res.shizukuNotRunning ? 'Shizuku detenido' : 'Autorizar en Shizuku',
-        ),
+        title: Text(title),
         content: Text(res.message),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('Cerrar'),
           ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(dialogCtx);
-              final opened =
-                  await ref.read(environmentProvider.notifier).openShizukuApp();
-              if (!opened && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('No se pudo abrir la aplicación Shizuku.'),
-                  ),
-                );
-              }
-            },
-            child: const Text('Abrir Shizuku'),
-          ),
+          if (res.shizukuInstalled)
+            TextButton(
+              onPressed: () async {
+                Navigator.pop(dialogCtx);
+                final opened = await ref
+                    .read(environmentProvider.notifier)
+                    .openShizukuApp();
+                if (!opened && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('No se pudo abrir la aplicación Shizuku.'),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Abrir Shizuku'),
+            ),
         ],
       ),
     );
@@ -51,12 +60,14 @@ Future<void> requestAndGuideShizuku(BuildContext context, WidgetRef ref) async {
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text(res.message),
-      action: SnackBarAction(
-        label: 'Abrir Shizuku',
-        onPressed: () {
-          ref.read(environmentProvider.notifier).openShizukuApp();
-        },
-      ),
+      action: res.shizukuInstalled
+          ? SnackBarAction(
+              label: 'Abrir Shizuku',
+              onPressed: () {
+                ref.read(environmentProvider.notifier).openShizukuApp();
+              },
+            )
+          : null,
     ),
   );
 }

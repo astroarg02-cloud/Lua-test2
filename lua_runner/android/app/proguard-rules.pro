@@ -3,3 +3,4 @@
 -keep class com.luarunner.app.ILuaUserService** { *; }
 -keep class com.luarunner.app.ILuaOutputCallback** { *; }
 -keep class rikka.shizuku.** { *; }
+-keep class moe.shizuku.** { *; }

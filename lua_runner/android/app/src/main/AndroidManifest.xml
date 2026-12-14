@@ -12,10 +12,11 @@
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <!-- Visibilidad de paquetes para Android 11+ (API 30+) -->
-<queries>
+    <queries>
         <package android:name="com.dts.freefireth" />
         <package android:name="com.dts.freefiremax" />
         <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="moe.shizuku.manager" />
     </queries>
 
     <application

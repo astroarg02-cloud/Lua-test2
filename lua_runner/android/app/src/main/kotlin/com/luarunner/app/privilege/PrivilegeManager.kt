@@ -31,6 +31,10 @@ class PrivilegeManager(context: Context) {
             }
         }
 
+        if (active == ActivePrivilege.SHIZUKU) {
+            shizukuProvider.bindUserServiceIfNeeded()
+        }
+
         val message = when (active) {
             ActivePrivilege.ROOT -> "Acceso Root verificado"
             ActivePrivilege.SHIZUKU -> "Shizuku conectado y autorizado"
@@ -75,6 +79,12 @@ class PrivilegeManager(context: Context) {
         return when {
             mode == PrivilegeMode.ROOT && !rootOk ->
                 "Modo Root seleccionado, pero no se detectó acceso su válido."
+            mode == PrivilegeMode.SHIZUKU && !shizukuInstalled ->
+                "Shizuku no detectado. Instala Shizuku e inicia su servicio."
+            mode == PrivilegeMode.SHIZUKU && !shizukuRunning ->
+                "Shizuku instalado pero detenido. Abre Shizuku e inicia el servicio."
+            mode == PrivilegeMode.SHIZUKU && !shizukuPerm ->
+                "Shizuku activo sin permiso. Pulsa Autorizar o actívalo en Shizuku."
             !shizukuInstalled && !rootOk ->
                 "Sin privilegios. Concede acceso Root o instala y activa Shizuku."
             shizukuInstalled && !shizukuRunning ->

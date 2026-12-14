@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -23,6 +24,7 @@ data class ShizukuRequestResult(
     val granted: Boolean,
     val needsManualGrant: Boolean = false,
     val shizukuNotRunning: Boolean = false,
+    val shizukuInstalled: Boolean = true,
     val message: String = ""
 )
 
@@ -31,7 +33,10 @@ class ShizukuPrivilegeProvider(
 ) : PrivilegeProvider {
 
     companion object {
-        const val SHIZUKU_PACKAGE = "moe.shizuku.manager"
+        val SHIZUKU_PACKAGES = listOf(
+            "moe.shizuku.privileged.api",
+            "moe.shizuku.manager"
+        )
         const val REQUEST_CODE_SHIZUKU = 10042
     }
 
@@ -108,11 +113,13 @@ class ShizukuPrivilegeProvider(
     private fun handlePermissionDecision(granted: Boolean) {
         val cb = onPermissionCallback
         onPermissionCallback = null
+        val installed = isShizukuAppInstalled()
         if (granted) {
             bindUserServiceIfNeeded()
             cb?.invoke(
                 ShizukuRequestResult(
                     granted = true,
+                    shizukuInstalled = installed,
                     message = "Shizuku autorizado correctamente."
                 )
             )
@@ -126,6 +133,7 @@ class ShizukuPrivilegeProvider(
                 ShizukuRequestResult(
                     granted = false,
                     needsManualGrant = rationale,
+                    shizukuInstalled = installed,
                     message = if (rationale) {
                         "Android/Shizuku bloqueó la solicitud automática. Abre la app Shizuku -> Aplicaciones autorizadas y activa Lua6."
                     } else {
@@ -151,13 +159,25 @@ class ShizukuPrivilegeProvider(
         onStateChanged = null
     }
 
-    fun isShizukuAppInstalled(): Boolean {
-        return try {
-            context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
-            true
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
+    fun findInstalledShizukuPackage(): String? {
+        val pm = context.packageManager
+        for (pkg in SHIZUKU_PACKAGES) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(pkg, 0)
+                }
+                return pkg
+            } catch (_: PackageManager.NameNotFoundException) {
+            }
         }
+        return null
+    }
+
+    fun isShizukuAppInstalled(): Boolean {
+        return findInstalledShizukuPackage() != null || isShizukuRunning()
     }
 
     fun isShizukuRunning(): Boolean {
@@ -187,31 +207,32 @@ class ShizukuPrivilegeProvider(
     }
 
     fun requestPermission(activity: Activity?, callback: (ShizukuRequestResult) -> Unit) {
-        if (!isShizukuAppInstalled()) {
-            callback(
-                ShizukuRequestResult(
-                    granted = false,
-                    shizukuNotRunning = true,
-                    message = "Shizuku no está instalado en el dispositivo."
-                )
-            )
-            return
-        }
+        val installedPkg = findInstalledShizukuPackage()
+        val installed = installedPkg != null
+
+        // Comprobar primero si el binder de Shizuku/Sui está vivo (Sui puede no tener paquete instalado)
         if (!isShizukuRunning()) {
             callback(
                 ShizukuRequestResult(
                     granted = false,
                     shizukuNotRunning = true,
-                    message = "Shizuku no está activo. Abre Shizuku e inicia el servicio antes de autorizar."
+                    shizukuInstalled = installed,
+                    message = if (installed) {
+                        "Shizuku está instalado pero detenido. Abre Shizuku e inicia el servicio antes de autorizar."
+                    } else {
+                        "Shizuku no está instalado en el dispositivo. Instálalo e inicia el servicio."
+                    }
                 )
             )
             return
         }
+
         if (hasPermission()) {
             bindUserServiceIfNeeded()
             callback(
                 ShizukuRequestResult(
                     granted = true,
+                    shizukuInstalled = true,
                     message = "Shizuku ya está autorizado."
                 )
             )
@@ -228,16 +249,17 @@ class ShizukuPrivilegeProvider(
                 ShizukuRequestResult(
                     granted = false,
                     needsManualGrant = true,
+                    shizukuInstalled = installed,
                     message = "El permiso fue denegado previamente. Abre Shizuku -> Aplicaciones autorizadas y activa Lua6 manualmente."
                 )
             )
             return
         }
 
-        // Completa cualquier solicitud previa pendiente para evitar callbacks colgados
         onPermissionCallback?.invoke(
             ShizukuRequestResult(
                 granted = false,
+                shizukuInstalled = installed,
                 message = "Solicitud de permiso reemplazada por una nueva."
             )
         )
@@ -257,6 +279,7 @@ class ShizukuPrivilegeProvider(
                         ShizukuRequestResult(
                             granted = false,
                             needsManualGrant = true,
+                            shizukuInstalled = installed,
                             message = "No se pudo mostrar el diálogo de permiso Shizuku."
                         )
                     )
@@ -270,6 +293,7 @@ class ShizukuPrivilegeProvider(
                 ShizukuRequestResult(
                     granted = false,
                     needsManualGrant = true,
+                    shizukuInstalled = installed,
                     message = "Error al solicitar permiso a Shizuku (${e.message}). Actívalo en Shizuku -> Aplicaciones autorizadas."
                 )
             )
@@ -277,9 +301,10 @@ class ShizukuPrivilegeProvider(
     }
 
     fun openShizukuApp(): Boolean {
+        val pm = context.packageManager
+        val pkg = findInstalledShizukuPackage() ?: return false
         return try {
-            val launchIntent = context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)
-                ?: return false
+            val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: return false
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(launchIntent)
             true

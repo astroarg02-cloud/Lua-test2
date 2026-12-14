@@ -42,6 +42,7 @@ class MethodChannelBridge implements NativeBridgeRepository {
         granted: res?['granted'] as bool? ?? false,
         needsManualGrant: res?['needsManualGrant'] as bool? ?? false,
         shizukuNotRunning: res?['shizukuNotRunning'] as bool? ?? false,
+        shizukuInstalled: res?['shizukuInstalled'] as bool? ?? false,
         message: res?['message'] as String? ?? 'Permiso de Shizuku denegado.',
       );
     } on PlatformException catch (e) {
