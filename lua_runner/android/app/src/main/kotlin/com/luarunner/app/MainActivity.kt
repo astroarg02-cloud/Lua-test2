@@ -42,8 +42,12 @@ class MainActivity : FlutterActivity() {
         gameDetector = GameDetector(applicationContext, privilegeManager)
 
         privilegeManager.shizukuProvider.registerListeners {
-            val status = privilegeManager.evaluate()
-            NativeEventBus.emitLog("info", "Privilege", status.message)
+            NativeEventBus.emitPrivilegeChanged()
+            thread(start = true) {
+                val status = privilegeManager.evaluate()
+                NativeEventBus.emitLog("info", "Privilege", status.message)
+                NativeEventBus.emitPrivilegeChanged()
+            }
         }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL)

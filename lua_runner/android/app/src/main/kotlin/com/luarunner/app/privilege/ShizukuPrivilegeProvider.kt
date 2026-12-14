@@ -6,8 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.luarunner.app.BuildConfig
@@ -49,9 +52,14 @@ class ShizukuPrivilegeProvider(
     @Volatile
     private var binderAlive = false
     @Volatile
+    private var bindInProgress = false
+    @Volatile
     private var bindLatch: CountDownLatch? = null
+    private val bindLock = Any()
 
+    @Volatile
     private var onStateChanged: (() -> Unit)? = null
+    @Volatile
     private var onPermissionCallback: ((ShizukuRequestResult) -> Unit)? = null
 
     private val userServiceArgs by lazy {
@@ -64,16 +72,25 @@ class ShizukuPrivilegeProvider(
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            userService = ILuaUserService.Stub.asInterface(service)
-            isBound = true
-            bindLatch?.countDown()
+            synchronized(bindLock) {
+                userService = ILuaUserService.Stub.asInterface(service)
+                isBound = userService != null
+                bindInProgress = false
+                bindLatch?.countDown()
+                bindLatch = null
+            }
             NativeEventBus.emitLog("info", "Shizuku", "UserService conectado correctamente")
             onStateChanged?.invoke()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
-            userService = null
-            isBound = false
+            synchronized(bindLock) {
+                userService = null
+                isBound = false
+                bindInProgress = false
+                bindLatch?.countDown()
+                bindLatch = null
+            }
             NativeEventBus.emitLog("warn", "Shizuku", "UserService desconectado")
             onStateChanged?.invoke()
         }
@@ -89,9 +106,14 @@ class ShizukuPrivilegeProvider(
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
-        binderAlive = false
-        userService = null
-        isBound = false
+        synchronized(bindLock) {
+            binderAlive = false
+            userService = null
+            isBound = false
+            bindInProgress = false
+            bindLatch?.countDown()
+            bindLatch = null
+        }
         NativeEventBus.emitLog("warn", "Shizuku", "Binder de Shizuku cerrado")
         onStateChanged?.invoke()
     }
@@ -186,6 +208,7 @@ class ShizukuPrivilegeProvider(
             binderAlive = alive
             alive
         } catch (_: Throwable) {
+            binderAlive = false
             false
         }
     }
@@ -208,10 +231,11 @@ class ShizukuPrivilegeProvider(
 
     fun requestPermission(activity: Activity?, callback: (ShizukuRequestResult) -> Unit) {
         val installedPkg = findInstalledShizukuPackage()
-        val installed = installedPkg != null
+        val running = isShizukuRunning()
+        val installed = installedPkg != null || running
 
         // Comprobar primero si el binder de Shizuku/Sui está vivo (Sui puede no tener paquete instalado)
-        if (!isShizukuRunning()) {
+        if (!running) {
             callback(
                 ShizukuRequestResult(
                     granted = false,
@@ -229,6 +253,7 @@ class ShizukuPrivilegeProvider(
 
         if (hasPermission()) {
             bindUserServiceIfNeeded()
+            onStateChanged?.invoke()
             callback(
                 ShizukuRequestResult(
                     granted = true,
@@ -303,23 +328,94 @@ class ShizukuPrivilegeProvider(
     fun openShizukuApp(): Boolean {
         val pm = context.packageManager
         val pkg = findInstalledShizukuPackage() ?: return false
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+
+        try {
+            val launchIntent = pm.getLaunchIntentForPackage(pkg)
+            if (launchIntent != null) {
+                launchIntent.addFlags(flags)
+                context.startActivity(launchIntent)
+                return true
+            }
+        } catch (_: Throwable) {
+        }
+
+        try {
+            val queryIntent = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setPackage(pkg)
+            val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(queryIntent, PackageManager.ResolveInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(queryIntent, 0)
+            }.firstOrNull()
+            if (resolved != null) {
+                val explicit = Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClassName(resolved.activityInfo.packageName, resolved.activityInfo.name)
+                    .addFlags(flags)
+                context.startActivity(explicit)
+                return true
+            }
+        } catch (_: Throwable) {
+        }
+
         return try {
-            val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: return false
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(launchIntent)
+            val detailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", pkg, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(detailsIntent)
             true
         } catch (_: Throwable) {
             false
         }
     }
 
+    private fun activeUserServiceOrNull(): ILuaUserService? {
+        val svc = userService ?: return null
+        return try {
+            if (svc.asBinder().isBinderAlive && svc.asBinder().pingBinder()) {
+                svc
+            } else {
+                synchronized(bindLock) {
+                    if (userService === svc) {
+                        userService = null
+                        isBound = false
+                    }
+                }
+                null
+            }
+        } catch (_: Throwable) {
+            synchronized(bindLock) {
+                if (userService === svc) {
+                    userService = null
+                    isBound = false
+                }
+            }
+            null
+        }
+    }
+
     fun bindUserServiceIfNeeded() {
-        if (isBound && userService != null) return
+        if (activeUserServiceOrNull() != null) return
         if (!isShizukuRunning() || !hasPermission()) return
-        try {
-            Shizuku.bindUserService(userServiceArgs, serviceConnection)
-        } catch (e: Throwable) {
-            NativeEventBus.emitLog("error", "Shizuku", "Error al enlazar UserService: ${e.message}")
+        synchronized(bindLock) {
+            if (activeUserServiceOrNull() != null || bindInProgress) return
+            val latch = CountDownLatch(1)
+            bindLatch = latch
+            bindInProgress = true
+            try {
+                Shizuku.bindUserService(userServiceArgs, serviceConnection)
+            } catch (e: Throwable) {
+                bindInProgress = false
+                if (bindLatch === latch) {
+                    bindLatch = null
+                }
+                latch.countDown()
+                NativeEventBus.emitLog("error", "Shizuku", "Error al enlazar UserService: ${e.message}")
+            }
         }
     }
 
@@ -332,16 +428,28 @@ class ShizukuPrivilegeProvider(
             return CommandResult(-1, "", "Shizuku no está activo o sin permiso")
         }
 
-        val service = ensureUserServiceBlocking()
+        var service = ensureUserServiceBlocking()
         if (service != null) {
-            return try {
+            try {
                 val out = service.executeCommandWithOutput(command) ?: ""
-                CommandResult(0, out, "")
+                return CommandResult(0, out, "")
             } catch (e: Exception) {
-                NativeEventBus.emitLog("warn", "Shizuku", "Fallo en UserService: ${e.message}")
-                userService = null
-                isBound = false
-                CommandResult(-1, "", "UserService interrumpido: ${e.message}")
+                NativeEventBus.emitLog("warn", "Shizuku", "Reintentando UserService tras fallo: ${e.message}")
+                synchronized(bindLock) {
+                    userService = null
+                    isBound = false
+                    bindInProgress = false
+                }
+                service = ensureUserServiceBlocking()
+                if (service != null) {
+                    try {
+                        val out = service.executeCommandWithOutput(command) ?: ""
+                        return CommandResult(0, out, "")
+                    } catch (retryErr: Exception) {
+                        return CommandResult(-1, "", "UserService interrumpido: ${retryErr.message}")
+                    }
+                }
+                return CommandResult(-1, "", "UserService interrumpido: ${e.message}")
             }
         }
 
@@ -411,18 +519,56 @@ class ShizukuPrivilegeProvider(
     override fun startInteractiveProcess(command: String): Process? = null
 
     private fun ensureUserServiceBlocking(): ILuaUserService? {
-        userService?.let { return it }
+        activeUserServiceOrNull()?.let { return it }
         if (!isAvailable()) return null
-        val latch = CountDownLatch(1)
-        bindLatch = latch
-        try {
-            Shizuku.bindUserService(userServiceArgs, serviceConnection)
-            latch.await(3500, TimeUnit.MILLISECONDS)
-        } catch (_: Throwable) {
-        } finally {
-            bindLatch = null
+
+        val latchToAwait: CountDownLatch
+        val shouldBind: Boolean
+        synchronized(bindLock) {
+            activeUserServiceOrNull()?.let { return it }
+            val existingLatch = bindLatch
+            if (existingLatch != null && bindInProgress) {
+                latchToAwait = existingLatch
+                shouldBind = false
+            } else {
+                latchToAwait = CountDownLatch(1)
+                bindLatch = latchToAwait
+                bindInProgress = true
+                shouldBind = true
+            }
         }
-        return userService
+
+        if (shouldBind) {
+            try {
+                Shizuku.bindUserService(userServiceArgs, serviceConnection)
+            } catch (e: Throwable) {
+                synchronized(bindLock) {
+                    bindInProgress = false
+                    if (bindLatch === latchToAwait) {
+                        bindLatch = null
+                    }
+                    latchToAwait.countDown()
+                }
+                NativeEventBus.emitLog("error", "Shizuku", "No se pudo enlazar UserService: ${e.message}")
+                return null
+            }
+        }
+
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            try {
+                val completed = latchToAwait.await(4000, TimeUnit.MILLISECONDS)
+                if (!completed) {
+                    synchronized(bindLock) {
+                        if (bindLatch === latchToAwait) {
+                            bindLatch = null
+                            bindInProgress = false
+                        }
+                    }
+                }
+            } catch (_: InterruptedException) {
+            }
+        }
+        return activeUserServiceOrNull()
     }
 
     override fun release() {
@@ -432,8 +578,13 @@ class ShizukuPrivilegeProvider(
             }
         } catch (_: Throwable) {
         } finally {
-            userService = null
-            isBound = false
+            synchronized(bindLock) {
+                userService = null
+                isBound = false
+                bindInProgress = false
+                bindLatch?.countDown()
+                bindLatch = null
+            }
         }
     }
 }

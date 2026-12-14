@@ -265,6 +265,9 @@ class LuaInjectionService : Service() {
         runGeneration.incrementAndGet()
         userStopRequested.set(true)
         cancelAndJoinWorker()
+        if (::privilegeManager.isInitialized) {
+            privilegeManager.shizukuProvider.release()
+        }
         isRunning = false
         super.onDestroy()
     }

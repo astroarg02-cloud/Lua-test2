@@ -59,6 +59,15 @@ object NativeEventBus {
         )
     }
 
+    fun emitPrivilegeChanged() {
+        emit(
+            mapOf(
+                "type" to "privilege",
+                "timestamp" to System.currentTimeMillis()
+            )
+        )
+    }
+
     private fun emit(payload: Map<String, Any?>) {
         val sink = eventSink ?: return
         if (Looper.myLooper() == Looper.getMainLooper()) {

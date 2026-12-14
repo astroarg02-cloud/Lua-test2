@@ -225,6 +225,7 @@ class EnvironmentNotifier extends Notifier<EnvironmentState> {
   final List<ConsoleEntry> _pendingConsole = [];
   bool _isForeground = true;
   bool _isRefreshing = false;
+  bool _refreshPending = false;
 
   @override
   EnvironmentState build() {
@@ -309,6 +310,8 @@ class EnvironmentNotifier extends Notifier<EnvironmentState> {
         if (reason != null && reason.isNotEmpty) {
           appendSystemConsole(reason);
         }
+      } else if (type == 'privilege') {
+        refreshAll();
       } else if (type == 'log') {
         final level = AppLogLevel.fromWire(event['level'] as String?);
         final tag = event['tag'] as String? ?? 'Native';
@@ -350,7 +353,10 @@ class EnvironmentNotifier extends Notifier<EnvironmentState> {
   }
 
   Future<void> refreshAll() async {
-    if (_isRefreshing) return;
+    if (_isRefreshing) {
+      _refreshPending = true;
+      return;
+    }
     _isRefreshing = true;
     final bridge = ref.read(nativeBridgeProvider);
     final settings = ref.read(settingsProvider);
@@ -375,6 +381,10 @@ class EnvironmentNotifier extends Notifier<EnvironmentState> {
       state = state.copyWith(lastError: e.message);
     } finally {
       _isRefreshing = false;
+      if (_refreshPending) {
+        _refreshPending = false;
+        Future.microtask(refreshAll);
+      }
     }
   }
 

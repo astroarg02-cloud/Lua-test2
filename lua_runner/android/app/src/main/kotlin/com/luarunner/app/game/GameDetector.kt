@@ -43,7 +43,7 @@ class GameDetector(
 
     fun isProcessRunning(packageName: String): Pair<Boolean, String?> {
         val provider = privilegeManager.activeProviderOrNull() ?: return false to null
-        val cmd = "pidof $packageName 2>/dev/null || pgrep -f '^$packageName\$' 2>/dev/null"
+        val cmd = "pidof $packageName 2>/dev/null || pgrep -x $packageName 2>/dev/null || pgrep -f '^$packageName\$' 2>/dev/null"
         val res = provider.execute(cmd)
         val pid = res.stdout.trim().split(Regex("\\s+")).firstOrNull()?.takeIf {
             it.isNotEmpty() && it.all(Char::isDigit)
