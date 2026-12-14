@@ -33,11 +33,28 @@ class MethodChannelBridge implements NativeBridgeRepository {
   }
 
   @override
-  Future<bool> requestShizukuPermission() async {
+  Future<ShizukuRequestResult> requestShizukuPermission() async {
     try {
-      return await _methods.invokeMethod<bool>('requestShizukuPermission') ?? false;
+      final res = await _methods.invokeMapMethod<String, dynamic>(
+        'requestShizukuPermission',
+      );
+      return ShizukuRequestResult(
+        granted: res?['granted'] as bool? ?? false,
+        needsManualGrant: res?['needsManualGrant'] as bool? ?? false,
+        shizukuNotRunning: res?['shizukuNotRunning'] as bool? ?? false,
+        message: res?['message'] as String? ?? 'Permiso de Shizuku denegado.',
+      );
     } on PlatformException catch (e) {
       throw PrivilegeFailure(e.message ?? 'No se pudo solicitar permiso a Shizuku.');
+    }
+  }
+
+  @override
+  Future<bool> openShizukuApp() async {
+    try {
+      return await _methods.invokeMethod<bool>('openShizukuApp') ?? false;
+    } on PlatformException {
+      return false;
     }
   }
 

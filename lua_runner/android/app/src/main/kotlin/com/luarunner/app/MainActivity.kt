@@ -86,12 +86,25 @@ class MainActivity : FlutterActivity() {
             }
 
             "requestShizukuPermission" -> {
-                ensureNotificationPermission()
-                privilegeManager.shizukuProvider.requestPermission { granted ->
-                    runOnUiThread {
-                        result.success(granted)
+                val replied = java.util.concurrent.atomic.AtomicBoolean(false)
+                privilegeManager.shizukuProvider.requestPermission(this) { res ->
+                    if (replied.compareAndSet(false, true)) {
+                        runOnUiThread {
+                            result.success(
+                                mapOf(
+                                    "granted" to res.granted,
+                                    "needsManualGrant" to res.needsManualGrant,
+                                    "shizukuNotRunning" to res.shizukuNotRunning,
+                                    "message" to res.message
+                                )
+                            )
+                        }
                     }
                 }
+            }
+
+            "openShizukuApp" -> {
+                result.success(privilegeManager.shizukuProvider.openShizukuApp())
             }
 
             "inspectGames" -> {
@@ -202,10 +215,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (::privilegeManager.isInitialized) {
-            privilegeManager.shizukuProvider.resolvePendingPermissionIfNeeded()
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == com.luarunner.app.privilege.ShizukuPrivilegeProvider.REQUEST_CODE_SHIZUKU) {
+            privilegeManager.shizukuProvider.handlePreV11PermissionResult(requestCode, grantResults)
         }
     }
 

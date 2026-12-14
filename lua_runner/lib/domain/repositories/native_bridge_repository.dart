@@ -4,7 +4,8 @@ import '../entities/privilege_status.dart';
 
 abstract interface class NativeBridgeRepository {
   Future<PrivilegeStatus> checkPrivileges(PrivilegeMode mode);
-  Future<bool> requestShizukuPermission();
+  Future<ShizukuRequestResult> requestShizukuPermission();
+  Future<bool> openShizukuApp();
   Future<List<GameInfo>> inspectGames(PrivilegeMode mode, {String? targetPackage});
   Future<void> startInjection({
     required String scriptPath,

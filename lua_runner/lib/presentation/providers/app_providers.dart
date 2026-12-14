@@ -378,14 +378,21 @@ class EnvironmentNotifier extends Notifier<EnvironmentState> {
     }
   }
 
-  Future<String?> requestShizuku() async {
+  Future<ShizukuRequestResult> requestShizuku() async {
     try {
-      final granted = await ref.read(nativeBridgeProvider).requestShizukuPermission();
+      final res = await ref.read(nativeBridgeProvider).requestShizukuPermission();
       await refreshAll();
-      return granted ? null : 'Permiso de Shizuku denegado.';
+      return res;
     } on AppFailure catch (e) {
-      return e.message;
+      return ShizukuRequestResult(
+        granted: false,
+        message: e.message,
+      );
     }
+  }
+
+  Future<bool> openShizukuApp() async {
+    return ref.read(nativeBridgeProvider).openShizukuApp();
   }
 
   Future<String?> inject(LuaScript script) async {

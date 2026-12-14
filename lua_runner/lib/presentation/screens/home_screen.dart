@@ -7,6 +7,7 @@ import '../providers/app_providers.dart';
 import '../widgets/console_panel.dart';
 import '../widgets/pill_button.dart';
 import '../widgets/script_list_tile.dart';
+import '../widgets/shizuku_help_dialog.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/target_game_card.dart';
 import 'settings_screen.dart';
@@ -108,7 +109,7 @@ class HomeScreen extends ConsumerWidget {
                       StatusChip(
                         privilege: env.privilege.active,
                         isScriptRunning: env.injection.isRunning,
-                        onTap: () => _handlePrivilegeTap(ref, env.privilege),
+                        onTap: () => _handlePrivilegeTap(context, ref, env.privilege),
                       ),
                       const Spacer(),
                       TextButton(
@@ -124,12 +125,21 @@ class HomeScreen extends ConsumerWidget {
                     const SizedBox(height: 10),
                     _PrivilegeBanner(
                       message: env.privilege.message,
-                      showAuthorizeShizuku: env.privilege.shizukuRunning &&
+                      showAuthorizeShizuku: env.privilege.shizukuInstalled &&
                           !env.privilege.shizukuPermissionGranted,
+                      authorizeLabel: env.privilege.shizukuRunning
+                          ? 'Autorizar'
+                          : 'Abrir Shizuku',
                       onAuthorize: () async {
-                        final err = await ref.read(environmentProvider.notifier).requestShizuku();
-                        if (err != null && context.mounted) {
-                          _showMessage(context, err);
+                        if (env.privilege.shizukuRunning) {
+                          await requestAndGuideShizuku(context, ref);
+                        } else {
+                          final opened = await ref
+                              .read(environmentProvider.notifier)
+                              .openShizukuApp();
+                          if (!opened && context.mounted) {
+                            _showMessage(context, 'No se pudo abrir Shizuku.');
+                          }
                         }
                       },
                     ),
@@ -280,11 +290,15 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  void _handlePrivilegeTap(WidgetRef ref, PrivilegeStatus status) {
+  Future<void> _handlePrivilegeTap(
+    BuildContext context,
+    WidgetRef ref,
+    PrivilegeStatus status,
+  ) async {
     if (status.shizukuRunning && !status.shizukuPermissionGranted) {
-      ref.read(environmentProvider.notifier).requestShizuku();
+      await requestAndGuideShizuku(context, ref);
     } else {
-      ref.read(environmentProvider.notifier).refreshAll();
+      await ref.read(environmentProvider.notifier).refreshAll();
     }
   }
 
@@ -414,11 +428,13 @@ class HomeScreen extends ConsumerWidget {
 class _PrivilegeBanner extends StatelessWidget {
   final String message;
   final bool showAuthorizeShizuku;
+  final String authorizeLabel;
   final VoidCallback onAuthorize;
 
   const _PrivilegeBanner({
     required this.message,
     required this.showAuthorizeShizuku,
+    this.authorizeLabel = 'Autorizar',
     required this.onAuthorize,
   });
 
@@ -436,7 +452,7 @@ class _PrivilegeBanner extends StatelessWidget {
               const SizedBox(width: 8),
               TextButton(
                 onPressed: onAuthorize,
-                child: const Text('Autorizar'),
+                child: Text(authorizeLabel),
               ),
             ],
           ],

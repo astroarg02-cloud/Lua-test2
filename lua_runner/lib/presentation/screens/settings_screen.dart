@@ -4,6 +4,7 @@ import '../../core/logging/app_logger.dart';
 import '../../core/theme/app_theme.dart';
 import '../../domain/entities/privilege_status.dart';
 import '../providers/app_providers.dart';
+import '../widgets/shizuku_help_dialog.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -21,31 +22,55 @@ class SettingsScreen extends ConsumerWidget {
         children: [
           const _SectionTitle('VÍA DE PRIVILEGIOS'),
           Card(
-            child: RadioGroup<PrivilegeMode>(
-              groupValue: settings.privilegeMode,
-             onChanged: (val) async {
-                if (val == null) return;
-                await notifier.update(settings.copyWith(privilegeMode: val));
-                if (val == PrivilegeMode.shizuku) {
-                  final err = await ref.read(environmentProvider.notifier).requestShizuku();
-                  if (err != null && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-                  }
-                } else {
-                  await ref.read(environmentProvider.notifier).refreshAll();
-                }
-              },
-              child: Column(
-                children: [
-                  for (int i = 0; i < PrivilegeMode.values.length; i++) ...[
-                    if (i > 0) const Divider(indent: 16),
-                    RadioListTile<PrivilegeMode>(
-                      title: Text(PrivilegeMode.values[i].label),
-                      value: PrivilegeMode.values[i],
+            child: Column(
+              children: [
+                RadioGroup<PrivilegeMode>(
+                  groupValue: settings.privilegeMode,
+                  onChanged: (val) async {
+                    if (val == null) return;
+                    await notifier.update(settings.copyWith(privilegeMode: val));
+                    await ref.read(environmentProvider.notifier).refreshAll();
+                    if (!context.mounted) return;
+                    if (val == PrivilegeMode.shizuku) {
+                      final latest = ref.read(environmentProvider).privilege;
+                      if (latest.active != ActivePrivilege.shizuku) {
+                        await requestAndGuideShizuku(context, ref);
+                      }
+                    }
+                  },
+                  child: Column(
+                    children: [
+                      for (int i = 0; i < PrivilegeMode.values.length; i++) ...[
+                        if (i > 0) const Divider(indent: 16),
+                        RadioListTile<PrivilegeMode>(
+                          title: Text(PrivilegeMode.values[i].label),
+                          value: PrivilegeMode.values[i],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (settings.privilegeMode == PrivilegeMode.shizuku &&
+                    env.privilege.active != ActivePrivilege.shizuku) ...[
+                  const Divider(indent: 16),
+                  ListTile(
+                    title: const Text('Estado de Shizuku'),
+                    subtitle: Text(env.privilege.message),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        if (env.privilege.shizukuRunning) {
+                          await requestAndGuideShizuku(context, ref);
+                        } else {
+                          await ref.read(environmentProvider.notifier).openShizukuApp();
+                        }
+                      },
+                      child: Text(
+                        env.privilege.shizukuRunning ? 'Autorizar' : 'Abrir Shizuku',
+                      ),
                     ),
-                  ],
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
           const SizedBox(height: 18),

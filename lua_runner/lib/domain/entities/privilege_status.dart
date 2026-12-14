@@ -56,3 +56,17 @@ class PrivilegeStatus {
         rootAvailable = false,
         message = 'Comprobando privilegios...';
 }
+
+class ShizukuRequestResult {
+  final bool granted;
+  final bool needsManualGrant;
+  final bool shizukuNotRunning;
+  final String message;
+
+  const ShizukuRequestResult({
+    required this.granted,
+    this.needsManualGrant = false,
+    this.shizukuNotRunning = false,
+    this.message = '',
+  });
+}
