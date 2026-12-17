@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/theme/app_theme.dart';
+import '../../domain/entities/access_state.dart';
 import '../../domain/entities/privilege_status.dart';
+import '../providers/access_provider.dart';
 import '../providers/app_providers.dart';
 import '../widgets/shizuku_help_dialog.dart';
 
@@ -13,6 +15,7 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final env = ref.watch(environmentProvider);
+    final access = ref.watch(accessProvider);
     final notifier = ref.read(settingsProvider.notifier);
 
     return Scaffold(
@@ -194,6 +197,50 @@ class SettingsScreen extends ConsumerWidget {
                     },
                   ),
                 ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          const _SectionTitle('ACCESO SEIS6'),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  title: Text(
+                    access.phase == AccessGatePhase.freeAccess
+                        ? 'Modo: Acceso libre'
+                        : 'Modo: Con llave',
+                  ),
+                  subtitle: Text(
+                    access.activeLicense != null
+                        ? 'Llave: ${access.activeLicense!.code} (${access.activeLicense!.isLifetime ? 'LIFETIME' : 'Vence ${access.activeLicense!.expiresAtLabel}'})'
+                        : (access.statusMessage ?? 'Conectado con Seis6'),
+                  ),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      await ref
+                          .read(accessProvider.notifier)
+                          .checkAccess(silentIfAuthorized: false);
+                    },
+                    child: const Text('Verificar'),
+                  ),
+                ),
+                if (access.activeLicense != null) ...[
+                  const Divider(indent: 16),
+                  ListTile(
+                    title: const Text('Cambiar llave de acceso'),
+                    subtitle: const Text(
+                      'Cierra la licencia actual para ingresar otra llave',
+                    ),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        Navigator.of(context).pop();
+                        await ref.read(accessProvider.notifier).clearKeyAndLock();
+                      },
+                      child: const Text('Cambiar'),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
