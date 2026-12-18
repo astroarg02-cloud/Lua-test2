@@ -2,8 +2,12 @@ name: Compilar APK Android
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
 
 jobs:
   build-apk:
@@ -75,8 +79,36 @@ jobs:
       - name: Compilar APK Release
         run: flutter build apk --release
 
-      - name: Subir APK compilado
+      - name: Publicar APK en GitHub Releases (sin límite de cuota de Artifacts)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="latest-apk"
+          TITLE="Lua6 APK (Última compilación)"
+          APK_FILE="build/app/outputs/flutter-apk/app-release.apk"
+          NOTES="Compilación automática del commit ${GITHUB_SHA::7}."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_FILE" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$APK_FILE" --title "$TITLE" --notes "$NOTES"
+          fi
+
+      - name: Limpiar artifacts antiguos del repositorio
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          IDS=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '.artifacts[].id')
+          for id in $IDS; do
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}" >/dev/null 2>&1 || true
+          done
+
+      - name: Subir APK compilado como Artifact (opcional, retención 1 día)
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: lua-runner-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 1
